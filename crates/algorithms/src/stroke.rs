@@ -447,14 +447,15 @@ impl<'l> StrokeToFillBuilder<'l> {
         let pivot = self.offsetter.first_endpoint;
 
         let width = (self.offsets.0 - self.offsets.1).abs() * 0.5;
-        let p0 = pivot + normal * width;
-        let p1 = pivot - normal * width;
+        let sign = (self.offsets.0 - self.offsets.1).signum();
+        let p0 = pivot + normal * width * sign;
+        let p1 = pivot - normal * width * sign;
 
         let tolerance = self.offsetter.tolerance;
         let output = &mut *self.output;
         output.begin(p0, NO_ATTRIBUTES);
-        get_cap_fn(end_cap)(output, pivot, tangent, p1, width, 1.0, tolerance);
-        get_cap_fn(start_cap)(output, pivot, -tangent, p0, width, 1.0, tolerance);
+        get_cap_fn(end_cap)(output, pivot, tangent, p1, width, sign, tolerance);
+        get_cap_fn(start_cap)(output, pivot, -tangent, p0, width, sign, tolerance);
         output.end(true);
     }
 }
