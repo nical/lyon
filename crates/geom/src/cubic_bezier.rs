@@ -1332,10 +1332,11 @@ impl<S: Scalar> CubicBezierSegment<S> {
 
         // Now that the most constrained control point is placed there is only one position
         // for the least constrained control point that satisfies the constant ratios.
-        let d1_pre = (old_a - ctrl1).length();
-        let d12_pre = (self.ctrl2 - self.ctrl1).length();
+        // A is at `t` between ctrl1 and ctrl2, so the ratio d12/d1 only depends on `t`
+        // (d1 and d12 are both zero if the control points are at the same position).
+        let d12_d1_ratio = S::ONE / S::max(t, S::ONE - t);
 
-        let mut new_ctrl2 = new_ctrl1 + (new_a - new_ctrl1) * (d12_pre / d1_pre);
+        let mut new_ctrl2 = new_ctrl1 + (new_a - new_ctrl1) * d12_d1_ratio;
 
         if t < S::HALF {
             core::mem::swap(&mut new_ctrl1, &mut new_ctrl2);
@@ -2195,4 +2196,32 @@ fn test_cubic_to_quadratics() {
     assert!(prev.approx_eq(&cubic.to));
     assert!(count < 10);
     assert!(count > 4);
+}
+
+#[test]
+fn drag_moves_the_curve_to_the_new_position() {
+    use euclid::approxeq::ApproxEq;
+
+    let distinct = CubicBezierSegment {
+        from: point(0.0f32, 0.0),
+        ctrl1: point(1.0, 2.0),
+        ctrl2: point(3.0, 3.0),
+        to: point(4.0, 0.0),
+    };
+    // Both control points at the same position.
+    let same = CubicBezierSegment {
+        ctrl2: distinct.ctrl1,
+        ..distinct
+    };
+
+    let new_position = point(2.0, 5.0);
+    for curve in [distinct, same] {
+        for t in [0.05, 0.25, 0.5, 0.75, 0.95] {
+            let position = curve.drag(t, new_position).sample(t);
+            assert!(
+                position.approx_eq_eps(&new_position, &point(0.001, 0.001)),
+                "{position:?} at t = {t}"
+            );
+        }
+    }
 }
