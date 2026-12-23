@@ -395,10 +395,13 @@ impl<S: Scalar> Arc<S> {
 
     /// Returns a conservative rectangle that contains the curve.
     pub fn fast_bounding_box(&self) -> Box2D<S> {
-        Transform::rotation(self.x_rotation).outer_transformed_box(&Box2D {
-            min: self.center - self.radii,
-            max: self.center + self.radii,
-        })
+        // The ellipse is rotated around its center, not around the origin.
+        Transform::rotation(self.x_rotation)
+            .outer_transformed_box(&Box2D {
+                min: (-self.radii).to_point(),
+                max: self.radii.to_point(),
+            })
+            .translate(self.center.to_vector())
     }
 
     /// Returns a conservative rectangle that contains the curve.
@@ -1202,6 +1205,31 @@ fn test_bounding_box_negative_sweep() {
             && r_pos.max.y.approx_eq(&r_neg.max.y),
         "Bounding boxes should match for 270-degree arcs with opposite sweep.\n  positive: {:?}\n  negative: {:?}", r_pos, r_neg
     );
+}
+
+#[test]
+fn test_fast_bounding_box_rotated() {
+    for i in 0..16 {
+        let arc: Arc<f32> = Arc {
+            center: point(20.0, -10.0),
+            radii: vector(5.0, 2.0),
+            start_angle: Angle::radians(0.0),
+            sweep_angle: Angle::two_pi(),
+            x_rotation: Angle::radians(i as f32 * 0.5),
+        };
+
+        // The fast bounding box contains the exact one, and is not much larger.
+        let exact = arc.bounding_box();
+        let fast = arc.fast_bounding_box();
+        assert!(
+            fast.inflate(0.001, 0.001).contains_box(&exact),
+            "{fast:?} does not contain {exact:?}"
+        );
+        assert!(
+            exact.inflate(2.0, 2.0).contains_box(&fast),
+            "{fast:?} is too large for {exact:?}"
+        );
+    }
 }
 
 #[test]
