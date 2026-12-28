@@ -328,6 +328,13 @@ impl AdvancedMonotoneTessellator {
                 self.tess.monotone_vertex(v);
                 opposite_side_ev.conservative_reference_x = opposite_side_ev.reference_point.x;
             }
+
+            // Flushing the side moved its reference point back to the last flushed vertex.
+            // The current vertex is part of the new chain so it must be taken into account.
+            side_ev.reference_point.x = match side {
+                Side::Left => side_ev.reference_point.x.max(pos.x),
+                Side::Right => side_ev.reference_point.x.min(pos.x),
+            };
         }
 
         side_ev.push(MonotoneVertex { pos, id, side });
