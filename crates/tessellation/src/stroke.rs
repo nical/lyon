@@ -2366,9 +2366,9 @@ fn get_clip_intersections(
 
 // Derived from:
 // miter_limit = miter_length / stroke_width
-// miter_limit = (normal.length() * half_width) / (2.0 * half_width)
+// miter_limit = (2.0 * normal.length() * half_width) / (2.0 * half_width)
 fn miter_limit_is_exceeded(normal: Vector, miter_limit: f32) -> bool {
-    normal.square_length() > miter_limit * miter_limit * 4.0
+    normal == Vector::zero() || normal.square_length() > miter_limit * miter_limit
 }
 
 fn side_sign(side: usize) -> f32 {
@@ -3645,4 +3645,72 @@ fn issue_891() {
         &options.with_variable_line_width(0),
         miter_length,
     );
+}
+
+#[test]
+fn miter_limit() {
+    // Per SVG specification: miter_length / line_width = 1 / sin(angle / 2), and the
+    // miter is not used when that ratio exceeds the miter limit.
+    let half_width = 5.0;
+    let limit = 4.0;
+
+    for ratio in [2.0_f32, 3.9, 4.1, 6.0, 7.9, 9.0] {
+        let sin = 1.0 / ratio;
+        let v = vector(sin, -(1.0 - sin * sin).sqrt()) * 200.0;
+
+        let mut path = Path::builder_with_attributes(1);
+        path.begin(point(-v.x, v.y), &[1.0]);
+        path.line_to(point(0.0, 0.0), &[1.0]);
+        path.line_to(point(v.x, v.y), &[1.0]);
+        path.end(false);
+        let path = path.build();
+
+        let exceeded = ratio > limit;
+        let miter_tip = if exceeded { half_width / ratio } else { half_width * ratio };
+        let miter_clip_tip = half_width * ratio.min(limit);
+
+        for (join, expected) in [
+            (LineJoin::Miter, miter_tip),
+            (LineJoin::MiterClip, miter_clip_tip),
+        ] {
+            let options = StrokeOptions::default()
+                .with_line_width(half_width * 2.0)
+                .with_line_join(join)
+                .with_miter_limit(limit);
+
+            for options in [options, options.with_variable_line_width(0)] {
+                let mut mesh: VertexBuffers<Point, u16> = VertexBuffers::new();
+                StrokeTessellator::new()
+                    .tessellate_path(&path, &options, &mut simple_builder(&mut mesh))
+                    .unwrap();
+
+                let tip = mesh.vertices.iter().map(|p| p.y).fold(f32::MIN, f32::max);
+
+                assert!(
+                    (tip - expected).abs() < 0.01,
+                    "{join:?} ratio {ratio}: expected {expected}, got {tip}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn miter_join_u_turn() {
+    // The miter length is infinite, the stroke must keep its width up to the turn.
+    let mut path = Path::builder();
+    path.begin(point(0.0, 0.0));
+    path.line_to(point(0.0, 100.0));
+    path.line_to(point(0.0, 0.0));
+    path.end(false);
+
+    let options = StrokeOptions::default().with_line_width(10.0);
+
+    let mut mesh: VertexBuffers<Point, u16> = VertexBuffers::new();
+    StrokeTessellator::new()
+        .tessellate_path(&path.build(), &options, &mut simple_builder(&mut mesh))
+        .unwrap();
+
+    assert!(mesh.vertices.contains(&point(5.0, 100.0)));
+    assert!(mesh.vertices.contains(&point(-5.0, 100.0)));
 }
