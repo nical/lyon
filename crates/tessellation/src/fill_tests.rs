@@ -2555,3 +2555,40 @@ fn issue_963_2() {
 
     test_path(builder.build().as_slice());
 }
+
+// The triangles must cover the polygon exactly once. The left side was
+// triangulated on its own even though the right side reaches into it.
+#[test]
+fn test_side_flush_reference_point() {
+    let points = [
+        point(0.0, 0.0),
+        point(2.0, 1.0),
+        point(1.0, 3.0),
+        point(5.0, 4.0),
+        point(6.0, 4.0),
+        point(2.0, 2.0),
+        point(7.0, 0.0),
+    ];
+
+    let mut buffers: VertexBuffers<Point, u16> = VertexBuffers::new();
+    FillTessellator::new()
+        .tessellate_polygon(
+            crate::path::Polygon {
+                points: &points,
+                closed: true,
+            },
+            &FillOptions::default(),
+            &mut simple_builder(&mut buffers),
+        )
+        .unwrap();
+
+    let mut area = 0.0;
+    for triangle in buffers.indices.chunks(3) {
+        let a = buffers.vertices[triangle[0] as usize];
+        let b = buffers.vertices[triangle[1] as usize];
+        let c = buffers.vertices[triangle[2] as usize];
+        area += (b - a).cross(c - a).abs() * 0.5;
+    }
+
+    assert!((area - 10.0).abs() < 0.001, "area: {area}");
+}
